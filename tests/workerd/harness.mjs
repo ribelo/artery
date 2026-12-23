@@ -20,6 +20,15 @@ export const sabotages = {
   "ignore-rollback": [["ctx.rollback = true;", ""]],
   // An instance goes back to the pool after a trap.
   "keep-trapped": [["if (ok && reuse && pool.length < POOL_MAX && ex.memory.buffer.byteLength <= MEMORY_MAX) pool.push(it);\n    return ok ? reply", "pool.push(it);\n    return ok ? reply"]],
+  // Cursors the operation left open stay open.
+  "leak-cursors": [["for (const c of ctx.cursors.values()) {", "for (const c of []) {"]],
+  // A call may wait with a write unfinished.
+  "wait-writing": [["if (writing(ctx)) {", "if (false) {"]],
+  // A page brings the whole result, as sql() does.
+  "no-row-cap": [["if (n === rowCap) break;", "if (n === 100000) break;"]],
+  "no-byte-cap": [["if (body.n + c.held.length > byteCap)", "if (false)"]],
+  // The object's name isn't known to the runtime (ctx.id.name), as in older ones.
+  "no-id-name": [["this.ctx.id.name", "undefined"]],
 };
 
 function edited(shim, name) {
@@ -38,7 +47,7 @@ const probed = (Base) => class extends Base {
   probe(sql) { return this.ctx.storage.sql.exec(sql).toArray(); }
   stats() { return handle.stats(); }
 };
-export const Atomic = probed(app.Atomic);
+export const Atomic = probed(app.Atomic), Cursor = probed(app.Cursor);
 export default { async fetch(request, env, ctx) {
   const { cls, name, how, args } = await request.json();
   const stub = ctx.exports[cls].getByName(name);
@@ -52,7 +61,7 @@ export async function start({ sabotage = process.env.SABOTAGE, compatibilityDate
   if (r.status !== 0) throw new Error(`artery build: ${r.stdout}${r.stderr}`);
   const file = (f, enc) => fs.readFileSync(path.join(here, "build", f), enc);
   const exports = {};
-  for (const cls of ["Atomic"]) exports[cls] = { type: "durable-object", storage: "sqlite" };
+  for (const cls of ["Atomic", "Cursor"]) exports[cls] = { type: "durable-object", storage: "sqlite" };
   const mf = new Miniflare({ workers: [{ config: {
     name: "wk", compatibilityDate, exports,
     manifest: { mainModule: "index.js", modules: {
