@@ -285,7 +285,7 @@ Package {
         Dep { name: "${c.package}" }
     ]
     ffi: Ffi {
-        symbols: ["artery_handle", "artery_route", "artery_object"]
+        symbols: ["artery_handle", "artery_route", "artery_object", "artery_object_atomic"]
         common: Link { ld_flags: ["--allow-undefined"] }
     }
 }
@@ -307,6 +307,16 @@ pub fn artery_handle(req: [u8]) -> u32 {
 @export("artery_route")
 pub fn artery_route(req: [u8]) -> u32 {
     ${c.app}.route_info(artery.host.request(req)).to_u32()
+}
+
+/// Whether a call's operation is @artery.atomic (1) or not (0), before the shim runs it (the
+/// class's is_atomic). Pure: no host calls.
+@export("artery_object_atomic")
+pub fn artery_object_atomic(req: [u8]) -> u32 {
+    let call: artery.host.ObjectCall = artery.host.object_call(req)
+${c.objectClasses.map((o) => `    if call.object.binding == "${o.binding}" && ${o.service}.is_atomic(call.op) { return 1 }
+`).join("")}    let _ = call
+    0
 }
 
 /// A call to one of the app's Durable Objects, inside it: the class's dispatch, with its own
